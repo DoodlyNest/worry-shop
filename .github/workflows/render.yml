@@ -1,0 +1,152 @@
+# Render the Worry Shop 3D Short on free GitHub Actions runners — 20-way split.
+#
+# WHY: this VM has no GPU and SwiftShader renders ~16 s per sub-frame, so the
+# full 36 s video (4,320 sub-frames at 120 fps, SUB=4 motion blur) would take
+# ~19 hours locally. Twenty free runners render 216 sub-frames each in
+# parallel (~70 min wall-clock), then the combine job joins them losslessly.
+# Quality is unchanged: same composition, same 1080x1920, same motion blur.
+# Frames are byte-identical to a local SwiftShader render (same rasterizer).
+#
+# PREREQUISITES (all must be true before dispatching):
+# 1. This repo is PUBLIC on GitHub. Public repos get unlimited free minutes
+#    on standard runners; a private repo on the free plan is limited to
+#    2,000 Linux minutes/month, and one full render uses ~1,400 minutes.
+#    (GitHub terms: the repo must BE this Remotion project and the video its
+#    publication artifact — this workflow only renders this project's own
+#    composition, nothing else.)
+# 2. The composition named in `composition` exists in src/Root.tsx and runs
+#    at SUB x 30 fps (SUB=4, i.e. 120 fps) with `sub: true`, exactly like
+#    BlockyTestSub. The Worry Shop composition is created during the build.
+# 3. vo/voice.wav (the narration) is committed in the repo for the final mux.
+#
+# HOW IT RUNS (Remotion 4.0.540 distributed-rendering blueprint):
+# - Each matrix job bundles the site, then renders its own frame range of the
+#   sub-frame composition with --gl=swangle (no GPU on runners; plain
+#   --gl=angle fails on GitHub Actions per Remotion docs) and --codec=h264-ts
+#   (lossless chunks made for combining), muted — audio is muxed at the end.
+# - The combine job downloads all 20 chunks, joins them with
+#   @remotion/renderer combineChunks (preferLossless), then runs the same
+#   ffmpeg tmix step as render.sh (average every 4 sub-frames -> 30 fps)
+#   and muxes vo/voice.wav.
+# - Every chunk re-pays the ~9 min shader compile (fresh runner each time),
+#   which is why the split is 20 chunks, not 200.
+#
+# COST: $0, no card. One full render: 20 jobs x ~70 min = ~1,400 runner
+# minutes, free on a public repo. Standard runners: 4 vCPU, 16 GB RAM,
+# 6 h max per job.
+#
+# USAGE: Actions tab -> "Render Worry Shop 3D" -> Run workflow. Inputs:
+#   composition   sub-frame composition id (default WorryShopSub)
+#   total_frames  sub-frames in the composition (default 4320 = 36 s x 120 fps)
+#   chunks        must divide total_frames; matrix below is 20 (default 20)
+#   version       output name, e.g. v1 -> worry-shop-v1.mp4 (never overwritten)
+name: Render Worry Shop 3D
+
+on:
+  workflow_dispatch:
+    inputs:
+      composition:
+        description: "Sub-frame composition id (must run at 120 fps, sub: true)"
+        required: true
+        default: "WorryShopSub"
+      total_frames:
+        description: "Total sub-frames in the composition (36 s x 120 fps = 4320)"
+        required: true
+        default: "4320"
+      chunks:
+        description: "Number of parallel chunks (must divide total_frames; matrix is 20)"
+        required: true
+        default: "20"
+      version:
+        description: "Version name for the output file, e.g. v1"
+        required: true
+        default: "v1"
+
+concurrency:
+  group: render-worry-shop
+  cancel-in-progress: false
+
+jobs:
+  render-chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Bundle the Remotion site
+        run: npx --no-install remotion bundle src/index.ts --out-dir=build
+
+      - name: Render chunk ${{ matrix.chunk }}
+        run: |
+          TOTAL=${{ inputs.total_frames }}
+          NCHUNKS=${{ inputs.chunks }}
+          PER=$((TOTAL / NCHUNKS))
+          if [ $((TOTAL % NCHUNKS)) -ne 0 ]; then echo "total_frames ($TOTAL) is not divisible by chunks ($NCHUNKS)" >&2; exit 1; fi
+          START=$(( ${{ matrix.chunk }} * PER ))
+          END=$(( START + PER - 1 ))
+          echo "chunk ${{ matrix.chunk }}: sub-frames $START-$END of $TOTAL"
+          mkdir -p out
+          npx --no-install remotion render build "${{ inputs.composition }}" "out/chunk-${{ matrix.chunk }}.ts" \
+            --frames="$START-$END" \
+            --gl=swangle --codec=h264-ts --muted \
+            --timeout=900000 --log=info
+
+      - name: Upload chunk
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.chunk }}
+          path: out/chunk-${{ matrix.chunk }}.ts
+          retention-days: 1
+
+  combine:
+    needs: render-chunk
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download all chunks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: chunk-*
+          path: chunks
+          merge-multiple: true
+
+      - name: Combine chunks + motion blur + voice
+        run: |
+          ls chunks/
+          node scripts/combine-chunks.mjs
+        env:
+          CHUNKS_DIR: chunks
+          TOTAL_FRAMES: ${{ inputs.total_frames }}
+          FRAMES_PER_CHUNK: 216
+          SUB_FPS: 120
+          VERSION: ${{ inputs.version }}
+          VOICE: vo/voice.wav
+
+      - name: Upload final video
+        uses: actions/upload-artifact@v4
+        with:
+          name: worry-shop-${{ inputs.version }}
+          path: out/worry-shop-${{ inputs.version }}.mp4
+          retention-days: 7
