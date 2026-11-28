@@ -341,3 +341,8 @@
 - COMMITTED for the render: src/worry2/*, STORYBOARD-V2.md, vo/voice-v2.wav,
   music/ (bed + LICENSE.md + backup), updated workflow + combine script +
   Root.tsx + tsconfig + .gitignore + this file. v1 files untouched.
+- RUN DISPATCHED 2026-11-28 ~17:52 UTC: commit dd088e0 pushed to main,
+  workflow run **46172818469** (WorryShopV2Sub, 9024 sub-frames, 24 chunks,
+  version v2). At dispatch +2 min: 8 chunk jobs in progress, 16 queued.
+  Expected ~2 h wall clock. Monitor: background poll loop, log
+  /tmp/v2run-monitor.log.
