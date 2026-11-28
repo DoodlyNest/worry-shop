@@ -1,45 +1,46 @@
-# Render the Worry Shop 3D Short on free GitHub Actions runners — 20-way split.
+# Render the Worry Shop 3D Short on free GitHub Actions runners — 24-way split.
 #
 # WHY: this VM has no GPU and SwiftShader renders ~16 s per sub-frame, so the
-# full 36 s video (4,320 sub-frames at 120 fps, SUB=4 motion blur) would take
-# ~19 hours locally. Twenty free runners render 216 sub-frames each in
-# parallel (~70 min wall-clock), then the combine job joins them losslessly.
+# full 75.2 s v2 video (9,024 sub-frames at 120 fps, SUB=4 motion blur) would take
+# ~40 hours locally. Twenty-four free runners render 376 sub-frames each in
+# parallel (~2 h wall-clock), then the combine job joins them losslessly.
 # Quality is unchanged: same composition, same 1080x1920, same motion blur.
 # Frames are byte-identical to a local SwiftShader render (same rasterizer).
 #
 # PREREQUISITES (all must be true before dispatching):
 # 1. This repo is PUBLIC on GitHub. Public repos get unlimited free minutes
 #    on standard runners; a private repo on the free plan is limited to
-#    2,000 Linux minutes/month, and one full render uses ~1,400 minutes.
+#    2,000 Linux minutes/month, and one full render uses ~2,600 minutes.
 #    (GitHub terms: the repo must BE this Remotion project and the video its
 #    publication artifact — this workflow only renders this project's own
 #    composition, nothing else.)
 # 2. The composition named in `composition` exists in src/Root.tsx and runs
 #    at SUB x 30 fps (SUB=4, i.e. 120 fps) with `sub: true`, exactly like
-#    BlockyTestSub. The Worry Shop composition is created during the build.
-# 3. vo/voice.wav (the narration) is committed in the repo for the final mux.
+#    BlockyTestSub. The Worry Shop v2 composition is WorryShopV2Sub.
+# 3. vo/voice-v2.wav (the v2 narration) is committed in the repo for the final mux.
 #
 # HOW IT RUNS (Remotion 4.0.540 distributed-rendering blueprint):
 # - Each matrix job bundles the site, then renders its own frame range of the
 #   sub-frame composition with --gl=swangle (no GPU on runners; plain
 #   --gl=angle fails on GitHub Actions per Remotion docs) and --codec=h264-ts
 #   (lossless chunks made for combining), muted — audio is muxed at the end.
-# - The combine job downloads all 20 chunks, joins them with
-#   @remotion/renderer combineChunks (preferLossless), then runs the same
-#   ffmpeg tmix step as render.sh (average every 4 sub-frames -> 30 fps)
-#   and muxes vo/voice.wav.
+# - The combine job downloads all 24 chunks, joins them with the ffmpeg
+#   concat demuxer (absolute paths — see scripts/combine-chunks.mjs; the
+#   Remotion combineChunks helper runs ffmpeg with the wrong CWD and failed
+#   twice on v1), then runs the same ffmpeg tmix step as render.sh (average
+#   every 4 sub-frames -> 30 fps) and muxes vo/voice-v2.wav.
 # - Every chunk re-pays the ~9 min shader compile (fresh runner each time),
-#   which is why the split is 20 chunks, not 200.
+#   which is why the split is 24 chunks, not 200.
 #
-# COST: $0, no card. One full render: 20 jobs x ~70 min = ~1,400 runner
+# COST: $0, no card. One full render: 24 jobs x ~110 min = ~2,600 runner
 # minutes, free on a public repo. Standard runners: 4 vCPU, 16 GB RAM,
 # 6 h max per job.
 #
 # USAGE: Actions tab -> "Render Worry Shop 3D" -> Run workflow. Inputs:
-#   composition   sub-frame composition id (default WorryShopSub)
-#   total_frames  sub-frames in the composition (default 4320 = 36 s x 120 fps)
-#   chunks        must divide total_frames; matrix below is 20 (default 20)
-#   version       output name, e.g. v1 -> worry-shop-v1.mp4 (never overwritten)
+#   composition   sub-frame composition id (default WorryShopV2Sub)
+#   total_frames  sub-frames in the composition (default 9024 = 75.2 s x 120 fps)
+#   chunks        must divide total_frames; matrix below is 24 (default 24)
+#   version       output name, e.g. v2 -> worry-shop-v2.mp4 (never overwritten)
 name: Render Worry Shop 3D
 
 on:
@@ -48,19 +49,19 @@ on:
       composition:
         description: "Sub-frame composition id (must run at 120 fps, sub: true)"
         required: true
-        default: "WorryShopSub"
+        default: "WorryShopV2Sub"
       total_frames:
-        description: "Total sub-frames in the composition (36 s x 120 fps = 4320)"
+        description: "Total sub-frames in the composition (75.2 s x 120 fps = 9024)"
         required: true
-        default: "4320"
+        default: "9024"
       chunks:
-        description: "Number of parallel chunks (must divide total_frames; matrix is 20)"
+        description: "Number of parallel chunks (must divide total_frames; matrix is 24)"
         required: true
-        default: "20"
+        default: "24"
       version:
-        description: "Version name for the output file, e.g. v1"
+        description: "Version name for the output file, e.g. v2"
         required: true
-        default: "v1"
+        default: "v2"
 
 concurrency:
   group: render-worry-shop
@@ -73,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
     steps:
       - uses: actions/checkout@v4
 
@@ -139,10 +140,10 @@ jobs:
         env:
           CHUNKS_DIR: chunks
           TOTAL_FRAMES: ${{ inputs.total_frames }}
-          FRAMES_PER_CHUNK: 216
+          FRAMES_PER_CHUNK: 376
           SUB_FPS: 120
           VERSION: ${{ inputs.version }}
-          VOICE: vo/voice.wav
+          VOICE: vo/voice-v2.wav
 
       - name: Upload final video
         uses: actions/upload-artifact@v4

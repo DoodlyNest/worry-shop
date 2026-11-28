@@ -12,5 +12,5 @@
     "forceConsistentCasingInFileNames": true,
     "noUnusedLocals": true
   },
-  "exclude": ["remotion.config.ts", "tools", "node_modules"]
+  "exclude": ["remotion.config.ts", "tools", "node_modules", "chunks"]
 }

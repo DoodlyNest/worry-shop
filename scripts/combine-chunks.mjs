@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Combine the 20 h264-ts chunks rendered by .github/workflows/render.yml
-// into the finished Worry Shop video. Run by the combine job; not for local use
+// Combine the 24 h264-ts chunks rendered by .github/workflows/render.yml
+// into the finished Worry Shop v2 video. Run by the combine job; not for local use
 // (locally, render.sh does the same steps in one machine).
 //
 // Steps (mirrors the Remotion distributed-rendering blueprint + render.sh):
@@ -20,7 +20,7 @@
 // paths open, demuxer join works end to end.
 //
 // Env (set by the workflow): CHUNKS_DIR, TOTAL_FRAMES, FRAMES_PER_CHUNK,
-// SUB_FPS, VERSION, VOICE. Defaults match the 36 s Worry Shop (4320 sub-frames).
+// SUB_FPS, VERSION, VOICE. Defaults match the 75.2 s Worry Shop v2 (9024 sub-frames).
 // JOIN_ONLY=1 (local testing only): stop after step 1.
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -30,11 +30,11 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 const CHUNKS_DIR = process.env.CHUNKS_DIR ?? "chunks";
-const TOTAL_FRAMES = Number(process.env.TOTAL_FRAMES ?? 4320);
-const FRAMES_PER_CHUNK = Number(process.env.FRAMES_PER_CHUNK ?? 216);
+const TOTAL_FRAMES = Number(process.env.TOTAL_FRAMES ?? 9024);
+const FRAMES_PER_CHUNK = Number(process.env.FRAMES_PER_CHUNK ?? 376);
 const SUB_FPS = Number(process.env.SUB_FPS ?? 120);
-const VERSION = process.env.VERSION ?? "v1";
-const VOICE = process.env.VOICE ?? "vo/voice.wav";
+const VERSION = process.env.VERSION ?? "v2";
+const VOICE = process.env.VOICE ?? "vo/voice-v2.wav";
 const SUB = 4; // motion-blur sub-frames per output frame (must match the composition)
 
 // ffmpeg: the binary the project already ships, falling back to system ffmpeg.

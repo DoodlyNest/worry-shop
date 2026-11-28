@@ -6,6 +6,7 @@ build/
 
 # Local render outputs and proof stills/videos
 out/
+chunks/
 first-frame-proof.png
 timing-frame6-fullres.png
 
