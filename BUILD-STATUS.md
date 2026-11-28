@@ -346,3 +346,49 @@
   version v2). At dispatch +2 min: 8 chunk jobs in progress, 16 queued.
   Expected ~2 h wall clock. Monitor: background poll loop, log
   /tmp/v2run-monitor.log.
+- RUN RESULT (18:43 UTC, ~52 min wall): **24/24 chunk jobs SUCCEEDED**,
+  **combine job FAILED** — same shape as v1 run 1, different cause.
+  - Step 1 (concat demuxer join) SUCCEEDED on the runner — the 7fe2840 fix
+    works. All 24 chunk artifacts downloaded locally and ffprobe-verified:
+    1080x1920, 120 fps, 3.133333 s = 376 sub-frames each, 9024 total.
+  - Step 2 (tmix + voice mux) FAILED: `No such filter: 'tmix'` — the
+    Remotion-bundled ffmpeg n7.1 is a MINIMAL build without the tmix filter
+    (the parser mis-reports it as a filter-syntax error near the select
+    expression). Reproduced locally: bundled n7.1 fails on every tmix
+    spelling; system ffmpeg 8.1.2 passes the same filter. The v1 local
+    combine had used the system ffmpeg; the script preferred bundled.
+  - FIX (committed): combine-chunks.mjs now probes each ffmpeg candidate
+    with `-filters` and takes the first one that lists tmix (system ffmpeg
+    first, bundled as fallback); clear error if none has it. Verified
+    locally: script picks system ffmpeg and completes.
+  - LOCAL FINISH (v1 method): fixed script run locally on the 24 downloaded
+    chunks -> out/worry-shop-v2-sub.mp4 (120 fps join) -> tmix + voice mux
+    -> out/worry-shop-v2-voice.mp4 (75.15 s). Then music mixed in (below).
+- FINISH + MUSIC MIX: voice (integrated −25.64 LUFS, TP −5.40) + "Feeling
+  Happy" bed (first 75.15 s, 1 s fade-in, 2 s fade-out, gain −34.18 dB so
+  the bed sits ~22 dB under the voice) -> loudnorm I=-14:TP=-1.5:LRA=11.
+  FINAL: out/worry-shop-v2.mp4, 56.2 MB, 1080x1920, 30 fps, H.264 + AAC,
+  75.13 s. Measured loudness: integrated **−15.09 LUFS**, true peak
+  **−1.24 dBTP**, LRA 2.30 (target about −14 / −1; TP inside spec,
+  integrated 1.1 LUFS under — single-pass loudnorm undershoot, accepted).
+  Bed check: in the 59.2–60.0 s voice pause the mix reads −35.7 dB mean
+  (bed audible) vs −91.0 dB in the voice-only file (silence); voice moments
+  read −14.5 dB mean — bed ~21 dB under the voice, no clipping.
+- VERIFIED BY EYE + EAR (2026-11-28 ~19:00, 8 frames from the finished
+  video, decode clean, zero errors): hook 0 s + 3 s (worried face, cloud,
+  full sign, caption "in this"/"whatever" readable, safe zone) PASS; Beat 3
+  16 s (ten coins, two rows of five, countable) PASS; Beat 9 48 s (hero
+  shock + sister smiling, jar at right edge — nit: jar half out of frame,
+  sign cropped at left) PASS with nit; twist 51 s (both faces front, cloud
+  above HER head) PASS; Beat 12 60 s (twenty coins two rows of ten, seller
+  face visible) PASS with nit (one coin partly behind register); Beat 14
+  67 s ("B-" card clearly readable, shirt stays yellow) PASS; ending 74 s
+  (both faces front, jar on sill with MY PLANET tag, planet in window)
+  PASS with nit (coins in her hand not clear in this exact frame).
+  Captions readable in every sampled frame, centred y≈1400–1500 (safe
+  zone). Duration 75.13 s, all 16 beats present, first word 0.00 s, last
+  word ends 74.12 s, longest voice pause 1.34 s (scripted beat gap).
+- DELIVERED: ~/workspace/your_files/worry-shop-v2.mp4 (56.2 MB). Master:
+  out/worry-shop-v2.mp4. Intermediates kept: out/worry-shop-v2-sub.mp4
+  (120 fps join), out/worry-shop-v2-voice.mp4 (voice-only), chunks-v2/
+  (24 downloaded chunk artifacts), chunks-v2-flat/.

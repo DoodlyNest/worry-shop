@@ -37,17 +37,40 @@ const VERSION = process.env.VERSION ?? "v2";
 const VOICE = process.env.VOICE ?? "vo/voice-v2.wav";
 const SUB = 4; // motion-blur sub-frames per output frame (must match the composition)
 
-// ffmpeg: the binary the project already ships, falling back to system ffmpeg.
-// Resolved to an absolute path so the join works no matter what CWD ffmpeg runs in.
+// ffmpeg: prefer a binary that actually ships the tmix filter. The Remotion
+// bundled ffmpeg (n7.1) is a MINIMAL build WITHOUT tmix — the v2 combine job
+// on GitHub failed on it ("No such filter: 'tmix'", which the filter parser
+// mis-reports as a syntax error near the select expression). The system
+// ffmpeg (8.1.2 locally, and the one on ubuntu-latest runners) has tmix.
+// Resolved to an absolute path when it is the bundled one, so the join works
+// no matter what CWD ffmpeg runs in.
+import { execFileSync } from "node:child_process";
+
 const bundledFfmpeg = path.resolve(
   "node_modules/@remotion/compositor-linux-x64-gnu/ffmpeg",
 );
-let ffmpegBin = "ffmpeg";
-try {
-  await fs.access(bundledFfmpeg);
-  ffmpegBin = bundledFfmpeg;
-} catch {
-  // bundled binary missing (e.g. different platform) — use system ffmpeg
+const hasTmix = (bin) => {
+  try {
+    const out = execFileSync(bin, ["-hide_banner", "-filters"], {
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    return /(^|\s)tmix(\s|$)/m.test(out);
+  } catch {
+    return false;
+  }
+};
+let ffmpegBin = null;
+for (const candidate of ["ffmpeg", bundledFfmpeg]) {
+  if (hasTmix(candidate)) {
+    ffmpegBin = candidate;
+    break;
+  }
+}
+if (!ffmpegBin) {
+  throw new Error(
+    "no ffmpeg with the tmix filter found (tried system ffmpeg and the Remotion bundled ffmpeg)",
+  );
 }
 console.log(`using ffmpeg: ${ffmpegBin}`);
 
